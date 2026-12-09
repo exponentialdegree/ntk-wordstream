@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ntk-wordstream": {
+      "command": "py",
+      "args": ["-3", "C:/NTK/NTK-Wordstream/wordstream_mcp.py", "--allow-media-dir", "C:/NTK/WordstreamMedia"]
+    }
+  }
+}

@@ -1,0 +1,10 @@
+.offline/
+__pycache__/
+*.pyc
+.env
+.env.*
+*.log
+*.zip
+*.tar.gz
+.DS_Store
+.qa/
