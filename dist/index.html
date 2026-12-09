@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#112a25">
+<title>NTK Wordstream | Audio transcription</title>
+<meta name="description" content="Transcribe an audio file, direct media URL or mic recording in your own browser.">
+<link rel="icon" href="./icon.svg"><link rel="manifest" href="./manifest.webmanifest"><link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<header class="top"><div class="brand"><span class="signal" aria-hidden="true">▂▆▇▃</span><span>NTK Wordstream</span></div><span class="privacy">● &nbsp; Manual and local tools</span><button id="install" type="button" hidden>Install app</button></header>
+<main>
+<section class="intro"><p class="kicker">AUDIO WORKSPACE</p><h1>Give your audio<br> a written life.</h1><p>Turn a recording, a media link or your voice into text you can copy, edit and keep.</p></section>
+<div class="layout">
+<section class="panel" aria-labelledby="source-title">
+<p class="step">01 &nbsp; INPUT</p><h2 id="source-title">Choose audio</h2>
+<div class="tabs" aria-label="Audio source"><button data-source="file" aria-pressed="true">Upload</button><button data-source="url" aria-pressed="false">Media link</button><button data-source="mic" aria-pressed="false">Microphone</button></div>
+<div id="file-pane"><label class="drop" id="drop"><span aria-hidden="true">↥</span><strong>Choose or drop a file</strong><input id="file" type="file" accept="audio/*,video/mp4,video/webm,.m4a,.ogg,.opus"><small>MP3, WAV, M4A, or another format your browser can decode</small></label><div class="actions"><button id="sample" type="button">Try sample audio</button></div></div>
+<div id="url-pane" hidden><label for="url">Direct HTTPS media link</label><div class="row"><input id="url" type="url" placeholder="https://example.com/recording.mp3"><button id="fetch" type="button">Load</button></div><p class="note">The link must open the media itself and allow cross-site downloading. A YouTube, podcast or other webpage link won’t work here.</p></div>
+<div id="mic-pane" hidden><div class="record-box"><button class="record" id="record" type="button">● &nbsp; Start recording</button><span id="clock">0:00</span></div><p class="note">Allow the microphone when asked. Stop the recording when you’re ready to transcribe it.</p></div>
+<div class="loaded" id="loaded" hidden><strong id="name"></strong><audio id="player" controls preload="metadata"></audio></div>
+<label for="language">Spoken language</label>
+<select id="language"><option value="">Detect automatically</option><option value="en">English</option><option value="yo">Yoruba</option><option value="ha">Hausa</option><option value="fr">French</option><option value="es">Spanish</option><option value="ar">Arabic</option><option value="pt">Portuguese</option><option value="sw">Swahili</option><option value="de">German</option></select>
+<label for="engine">Transcription mode</label><select id="engine"><option value="manual">Manual · no AI or internet</option><option value="local" disabled>Automatic · offline on your computer</option><option value="provider" disabled>Automatic · use my OpenAI API key</option></select>
+<p id="engineHint" class="note">Play the recording, type what you hear and add times for subtitles.</p>
+<div id="provider" hidden><label for="key">OpenAI API key (this tab only)</label><input id="key" type="password" maxlength="600" autocomplete="off" spellcheck="false">
+<p class="note">This option sends your audio to OpenAI and may incur charges. Your key is not saved by Wordstream. Manual and offline modes do not send recordings.</p>
+<label class="consent"><input id="consent" type="checkbox"> I agree to send this recording to OpenAI and accept any charges.</label></div>
+<div class="actions"><button class="primary" id="transcribe" type="button" disabled hidden>Transcribe audio</button><button id="cancel" type="button" hidden>Stop waiting</button></div>
+<p id="status" role="status" aria-live="polite">Choose a source to get started.</p>
+<progress id="progress" max="100" hidden></progress>
+<p class="note">Files stay on your computer in Manual or Offline mode. A direct media link still needs internet.</p>
+<details><summary>Quick guide (optional)</summary><ol><li>Choose a file, load a direct media link, or record your voice.</li><li>Type what you hear, or select an automatic mode after setup.</li><li>Review the words, then copy or download your transcript.</li></ol></details>
+</section>
+<section class="panel transcript" aria-labelledby="output-title">
+<p class="step">02 &nbsp; OUTPUT</p><h2 id="output-title">Transcript</h2><p class="note">Review and correct the text before sharing it.</p>
+<label class="sr" for="output">Editable transcript</label><textarea id="output" placeholder="Your transcript will appear here."></textarea>
+<div class="stats"><span id="words">0 words</span><span id="segments">No timestamps yet</span></div>
+<div class="actions"><button id="copy" type="button" disabled>Copy</button><button id="text" type="button" disabled>Download TXT</button><button id="srt" type="button" disabled>Download SRT</button><button id="vtt" type="button" disabled>Download VTT</button></div>
+<div class="timing"><div class="timing-head"><h3>Timed subtitles</h3><button id="addCue" type="button">Add subtitle</button></div>
+<p class="note">Use seconds for the start and end of each subtitle. Use the playhead to set times faster.</p>
+<div id="cues"></div><p class="note" id="cueStatus"></p>
+<button id="copyCues" type="button" disabled>Use subtitle text in transcript</button></div>
+</section>
+</div>
+<footer><strong>Your audio stays on this device.</strong> Manual and Offline modes do not upload your recording. By-key mode sends it only after you tick the consent box. Automatic transcription can miss names, accents and background speech.</footer>
+</main>
+</body>
+</html>
