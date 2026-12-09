@@ -8,7 +8,9 @@ function Run([string]$command,[string[]]$arguments) {
 }
 # Keep PyInstaller's spec on the source drive; hosted checkouts and TEMP may live on different drives.
 $work = Join-Path (Get-Location).Path ('.qa/ntk-wordstream-' + [guid]::NewGuid().ToString('N'))
-$payload = Join-Path (Get-Location).Path 'desktop/payload'
+$source = (Get-Location).Path
+$payload = Join-Path $source 'desktop/payload'
+$frontend = Join-Path $source 'dist'
 $engine = Join-Path $payload 'engine'
 $notices = Join-Path $payload 'notices'
 New-Item -ItemType Directory -Force $work,$engine,$notices | Out-Null
@@ -45,7 +47,7 @@ try {
     Run 'python' @('-m','pip','install','--disable-pip-version-check','pyinstaller==6.19.0')
     Run 'python' @('-m','PyInstaller','--noconfirm','--clean','--onefile','--console','--noupx',
         '--name','wordstream-backend','--distpath',$payload,'--workpath',(Join-Path $work 'pyinstaller-work'),
-        '--specpath',$work,'--add-data','dist;dist','desktop_backend.py')
+        '--specpath',$work,'--add-data',("${frontend};dist"),(Join-Path $source 'desktop_backend.py'))
     Run 'python' @('desktop/copy-licenses.py',$notices)
     Copy-Item 'desktop/THIRD-PARTY.md' $notices -Force
     $tauriTag='6f6ab1207bb3923c2721fbc67d2fdb1c8deb0c7a'
