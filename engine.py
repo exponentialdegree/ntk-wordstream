@@ -1,21 +1,17 @@
-"""Local engine and opt-in remote transcription; Python 3.10+, no dependencies."""
-import http.client
+"""Local offline engine and shared validation; Python 3.10+, no dependencies."""
 import io
 import json
 import os
 from pathlib import Path
 import shutil
-import ssl
 import subprocess
 import tempfile
 import threading
-import uuid
 import wave
 
 ROOT = Path(__file__).resolve().parent
 OFFLINE = ROOT / ".offline"
 MAX_WAV = 40 * 1024 * 1024
-MAX_UPLOAD = 24 * 1024 * 1024
 LANGUAGES = {"auto", "en", "yo", "ha", "fr", "es", "ar", "pt", "sw", "de"}
 RUNNING = threading.BoundedSemaphore(1)
 
@@ -112,33 +108,3 @@ def local_transcribe(data, language="auto"):
 def api_key_valid(key):
     return isinstance(key,str) and 10<=len(key)<=600 and key.isascii() and all(33<=ord(x)<=126 for x in key)
 
-def openai_transcribe(data, key, language="auto"):
-    if not api_key_valid(key):
-        raise WordstreamError("Enter a valid provider API key.")
-    if language not in LANGUAGES:
-        raise WordstreamError("Unsupported language choice.")
-    if not 0 < len(data) <= MAX_UPLOAD:
-        raise WordstreamError("The provider upload limit in this app is 24 MiB.")
-    duration = pcm_duration(data)
-    boundary = "ntk-" + uuid.uuid4().hex
-    def field(name,value):
-        return f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
-    parts = [field("model","whisper-1"), field("response_format","verbose_json"), field("timestamp_granularities[]","segment")]
-    if language != "auto":
-        parts.append(field("language",language))
-    parts.extend([f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="audio.wav"\r\nContent-Type: audio/wav\r\n\r\n'.encode(), data, f"\r\n--{boundary}--\r\n".encode()])
-    conn = http.client.HTTPSConnection("api.openai.com", context=ssl.create_default_context(), timeout=180)
-    try:
-        conn.request("POST","/v1/audio/transcriptions",b"".join(parts),{
-            "Authorization":"Bearer "+key, "Content-Type":"multipart/form-data; boundary="+boundary,
-        })
-        response = conn.getresponse()
-        if response.status != 200:
-            raise WordstreamError(f"Provider returned HTTP {response.status}. Check your key, limits and account settings.")
-        if (result := response.read(8*1024*1024+1)) and len(result) <= 8*1024*1024:
-            return clean_result(json.loads(result), duration)
-        raise WordstreamError("Provider returned an empty or oversized response.")
-    except (OSError, http.client.HTTPException, ValueError) as exc:
-        raise WordstreamError("Could not obtain a valid response from the provider.") from exc
-    finally:
-        conn.close()
