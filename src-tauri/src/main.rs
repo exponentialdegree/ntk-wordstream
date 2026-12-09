@@ -78,11 +78,12 @@ fn start_backend(dir: &Path) -> Result<(Backend, Url, String), String> {
     Ok((backend, url, token))
 }
 
-fn open_workspace(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let base: PathBuf = app.path().resolve("payload", BaseDirectory::Resource)?;
-    let (backend, url, token) = start_backend(&base)?;
+fn open_workspace(app: &tauri::AppHandle, backend: Backend, url: Url, token: String) -> Result<(), tauri::Error> {
+    let port = url.port().unwrap_or(0);
     let origin = url.origin();
     let allowed_origin = origin.clone();
+    let ready_origin = origin.clone();
+    let smoke_file = smoke_file();
     let injection = format!(
         "if (location.origin === '{}') {{ Object.defineProperty(globalThis, '__NTK_WORDSTREAM_DESKTOP_SESSION__', {{value:'{}',writable:false,configurable:false}}); }}",
         origin.ascii_serialization(), token
@@ -93,9 +94,22 @@ fn open_workspace(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
         .inner_size(1180.0, 810.0)
         .min_inner_size(420.0, 540.0)
         .on_navigation(move |url| url.origin() == allowed_origin)
+        .on_page_load(move |_, load| {
+            if load.event() == tauri::webview::PageLoadEvent::Finished && load.url().origin() == ready_origin {
+                if let Some(path) = &smoke_file {
+                    let _ = std::fs::write(path, format!("READY {port}"));
+                }
+            }
+        })
         .initialization_script(injection)
         .build()?;
     Ok(())
+}
+
+fn smoke_file() -> Option<PathBuf> {
+    if !std::env::args().any(|arg| arg == "--installer-smoke") { return None; }
+    let dir = PathBuf::from(std::env::var_os("NTK_WORDSTREAM_SMOKE_DIR")?);
+    if dir.is_absolute() && dir.is_dir() { Some(dir.join("wordstream-startup.txt")) } else { None }
 }
 
 #[cfg(windows)]
@@ -104,6 +118,10 @@ extern "system" {
     fn MessageBoxW(window: isize, body: *const u16, caption: *const u16, flags: u32) -> i32;
 }
 fn show_error(error: &str) {
+    if let Some(path) = smoke_file() {
+        let _ = std::fs::write(path, format!("ERROR {error}"));
+        return;
+    }
     #[cfg(windows)]
     {
         let body: Vec<_> = error.encode_utf16().chain(Some(0)).collect();
@@ -114,7 +132,23 @@ fn show_error(error: &str) {
     eprintln!("{error}");
 }
 fn main() {
-    let app = match tauri::Builder::default().setup(open_workspace).build(tauri::generate_context!()) {
+    let app = match tauri::Builder::default().setup(|app| {
+        let base = app.path().resolve("payload", BaseDirectory::Resource)?;
+        let handle = app.handle().clone();
+        thread::spawn(move || {
+            let started = start_backend(&base);
+            let ui = handle.clone();
+            let _ = handle.run_on_main_thread(move || {
+                let result = started.and_then(|(backend, url, token)|
+                    open_workspace(&ui, backend, url, token).map_err(|error| error.to_string()));
+                if let Err(error) = result {
+                    show_error(&error);
+                    ui.exit(1);
+                }
+            });
+        });
+        Ok(())
+    }).build(tauri::generate_context!()) {
         Ok(app) => app,
         Err(error) => { show_error(&error.to_string()); return; }
     };
