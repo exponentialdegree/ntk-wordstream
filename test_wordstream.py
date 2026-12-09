@@ -11,6 +11,7 @@ from functools import partial
 from unittest.mock import patch
 
 import engine
+import providers
 import server
 from setup_offline import copy_and_check
 from wordstream_mcp import input_wav
@@ -48,7 +49,7 @@ class HTTPTests(unittest.TestCase):
     def test_offline_route_uses_local_engine_only(self):
         origin=f"http://{self.ip}:{self.httpd.server_port}"
         headers={"Origin":origin,"Content-Type":"audio/wav","X-Wordstream-Intent":"transcribe"}
-        with patch("server.local_transcribe",return_value=FIXTURE) as run, patch("server.openai_transcribe") as remote:
+        with patch("server.local_transcribe",return_value=FIXTURE) as run, patch("server.remote_transcribe") as remote:
             self.assertEqual(self.call("/api/transcribe/local","POST",SAMPLE,{**headers,"Origin":"https://other.example"})[0],403)
             self.assertEqual(self.call("/api/transcribe/local","POST",SAMPLE,{k:v for k,v in headers.items() if k!="Origin"})[0],403)
             self.assertEqual(self.call("/api/transcribe/local","POST",SAMPLE,{**headers,"X-Wordstream-Intent":"unknown"})[0],415)
@@ -57,13 +58,15 @@ class HTTPTests(unittest.TestCase):
             run.assert_called_once_with(SAMPLE,"auto");remote.assert_not_called()
     def test_provider_route_requires_explicit_consent(self):
         origin=f"http://{self.ip}:{self.httpd.server_port}"
-        headers={"Origin":origin,"Content-Type":"audio/wav","X-Wordstream-Intent":"transcribe","X-Wordstream-Key":"a-test-only-key-not-real"}
-        with patch("server.openai_transcribe",return_value=FIXTURE) as run:
+        headers={"Origin":origin,"Content-Type":"audio/wav","X-Wordstream-Intent":"transcribe","X-Wordstream-Key":"a-test-only-key-not-real","X-Wordstream-Model":"openai-whisper"}
+        with patch("server.remote_transcribe",return_value=FIXTURE) as run:
             self.assertEqual(self.call("/api/transcribe/provider","POST",SAMPLE,headers)[0],403)
+            self.assertEqual(self.call("/api/transcribe/provider","POST",SAMPLE,{**headers,"X-Wordstream-Model":"https://example.org","X-Wordstream-Consent":"send-and-bill:https://example.org"})[0],422)
+            self.assertEqual(self.call("/api/transcribe/provider","POST",SAMPLE,{**headers,"X-Wordstream-Consent":"send-and-bill:groq-turbo"})[0],403)
             run.assert_not_called()
-            code,_,data=self.call("/api/transcribe/provider","POST",SAMPLE,{**headers,"X-Wordstream-Consent":"send-and-bill"})
+            code,_,data=self.call("/api/transcribe/provider","POST",SAMPLE,{**headers,"X-Wordstream-Consent":"send-and-bill:openai-whisper"})
             self.assertEqual(code,200);self.assertEqual(json.loads(data),FIXTURE)
-            run.assert_called_once_with(SAMPLE,headers["X-Wordstream-Key"],"auto")
+            run.assert_called_once_with(SAMPLE,headers["X-Wordstream-Key"],"auto","openai-whisper")
 class Engines(unittest.TestCase):
     def test_wav_duration_and_truncation(self):
         self.assertGreater(engine.pcm_duration(SAMPLE),3)
@@ -78,9 +81,9 @@ class Engines(unittest.TestCase):
                 self.assertEqual(engine.local_transcribe(SAMPLE),FIXTURE)
     def test_provider_payload_never_calls_live(self):
         result=type("R",(),{"status":200,"read":lambda self,length: b'{"text":"Example.","segments":[{"text":"Example.","start":0,"end":1}]}'})()
-        with patch("engine.http.client.HTTPSConnection") as factory:
+        with patch("providers.http.client.HTTPSConnection") as factory:
             conn=factory.return_value;conn.getresponse.return_value=result
-            self.assertEqual(engine.openai_transcribe(SAMPLE,"a-test-only-key-not-real"),FIXTURE)
+            self.assertEqual(providers.remote_transcribe(SAMPLE,"a-test-only-key-not-real","auto","openai-whisper"),{**FIXTURE,"timing":"provider"})
             factory.assert_called_once();self.assertEqual(factory.call_args.args,("api.openai.com",))
             method,path,data,headers=conn.request.call_args.args
             self.assertEqual((method,path),("POST","/v1/audio/transcriptions"))

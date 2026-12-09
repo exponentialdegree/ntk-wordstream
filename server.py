@@ -3,10 +3,14 @@ from argparse import ArgumentParser
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 import webbrowser
-from engine import ROOT, MAX_WAV, MAX_UPLOAD, WordstreamError, executable, model, local_transcribe, openai_transcribe
+from engine import ROOT, MAX_WAV, WordstreamError, executable, model, local_transcribe
+from providers import options_for_ui, upload_limit, remote_transcribe
+
+REMOTE_JOB = threading.BoundedSemaphore(1)
 
 class Handler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
@@ -45,7 +49,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.origin(): return
         path = urlsplit(self.path).path
         if path == "/api/status":
-            return self.response(200,{"app":"ntk-wordstream","offlineReady":bool(executable() and model()),"providerAvailable":True})
+            return self.response(200,{"app":"ntk-wordstream","offlineReady":bool(executable() and model()),"providers":options_for_ui()})
         file = Path(self.translate_path(path)).resolve()
         if path != "/" and (file.parent != (ROOT/"dist").resolve() or file.suffix not in self.asset_types or not file.is_file()):
             return self.response(404,{"error":"Not found."})
@@ -59,20 +63,29 @@ class Handler(SimpleHTTPRequestHandler):
             return self.response(404,{"error":"Not found."})
         if self.headers.get("X-Wordstream-Intent") != "transcribe" or self.headers.get("Content-Type") != "audio/wav":
             return self.response(415,{"error":"Expected explicit transcription intent and WAV audio."})
-        limit = MAX_UPLOAD if path.endswith("/provider") else MAX_WAV
+        using_provider = path.endswith("/provider")
+        option = self.headers.get("X-Wordstream-Model")
+        if using_provider:
+            try: limit = upload_limit(option)
+            except WordstreamError as exc: return self.response(422,{"error":str(exc)})
+            if self.headers.get("X-Wordstream-Consent") != "send-and-bill:" + option:
+                return self.response(403,{"error":"Confirm this provider/model and possible charges for each upload."})
+        else:
+            limit = MAX_WAV
         try: length = int(self.headers.get("Content-Length",""))
         except ValueError: length = -1
         if not 0 < length <= limit:
             return self.response(413,{"error":f"Audio must fit the selected engine’s limit of {limit//1024//1024} MiB."})
-        if path.endswith("/provider") and self.headers.get("X-Wordstream-Consent") != "send-and-bill":
-            return self.response(403,{"error":"Provider mode requires explicit consent for each send."})
         language = self.headers.get("X-Wordstream-Language","auto")
         try:
             self.connection.settimeout(30)
             data = self.rfile.read(length)
             if len(data) != length: raise WordstreamError("Incomplete request.")
-            if path.endswith("/provider"):
-                result = openai_transcribe(data, self.headers.get("X-Wordstream-Key"), language)
+            if using_provider:
+                if not REMOTE_JOB.acquire(blocking=False):
+                    return self.response(409,{"error":"An online job is still running. Wordstream did not send a second request."})
+                try: result = remote_transcribe(data,self.headers.get("X-Wordstream-Key"),language,option)
+                finally: REMOTE_JOB.release()
             else:
                 result = local_transcribe(data,language)
         except WordstreamError as exc:
