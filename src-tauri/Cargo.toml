@@ -1,0 +1,12 @@
+[package]
+name = "ntk-wordstream"
+version = "1.0.0"
+description = "NTK Wordstream Desktop"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "=2.6.3" }
+
+[dependencies]
+tauri = { version = "=2.11.3" }
+url = "2.5"
