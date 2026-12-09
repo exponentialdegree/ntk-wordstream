@@ -50,9 +50,9 @@ try {
         '--specpath',$work,'--add-data',("${frontend};dist"),(Join-Path $source 'desktop_backend.py'))
     Run 'python' @('desktop/copy-licenses.py',$notices)
     Copy-Item 'desktop/THIRD-PARTY.md' $notices -Force
-    $tauriTag='9379ff12ec0d87b969bb3e845acc5e34f19f5b31'
-    foreach ($name in @('LICENSE_MIT','LICENSE_APACHE-2.0')) {
-        Invoke-WebRequest -Uri "https://raw.githubusercontent.com/tauri-apps/tauri/$tauriTag/$name" -OutFile (Join-Path $notices "Tauri-$name.txt")
+    # Published 2.13.0 crate licenses are checked into desktop/ for deterministic offline packaging.
+    foreach ($name in @('Tauri-LICENSE-MIT.txt','Tauri-LICENSE-APACHE-2.0.txt')) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $notices -Force
     }
 
     if (!(Test-Path (Join-Path $payload 'wordstream-backend.exe'))) { throw 'The packaged Python helper is missing.' }
