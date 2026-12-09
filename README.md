@@ -10,6 +10,12 @@ A beginner-friendly, local-first transcription and subtitle editor. **The defaul
 
 The local server only listens on this computer. Do not publish it, expose the port, or reverse-proxy it. Files and drafts are not saved by Wordstream; download anything you want to keep. Linux/macOS users can run `python3 server.py --open`.
 
+## Workspace settings
+
+Use **Settings** to choose an appearance (dark, light, or system), playback speed, skip interval, default subtitle duration, and optional playback keyboard shortcuts. These settings are kept only in this browser. They don't save recordings, draft text, API keys, or which provider you chose. Return to **Quick guide** at any time without changing your work.
+
+The audio controls support play/pause, seeking, and jumping backwards/forwards by the interval you set. The playback speed only changes what you hear while editing. It doesn't affect the recording sent to a transcription engine or subtitle timing. When enabled, **Space** toggles playback and the **left/right arrow** keys jump, unless focus is in an editor, field, dialog, or another control.
+
 ## Three choices for transcribing
 
 - **Manual:** Play the file or recording and type into Transcript. Add subtitles manually using seconds or the current playhead. Edit cue text and times, then download **SRT** or **VTT**. Download **TXT** for the transcript. If you want to copy the cue wording into the transcript, use **Use subtitle text in transcript**; this is explicit so one edit won't silently overwrite the other.

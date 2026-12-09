@@ -26,3 +26,24 @@ test("validates manual cues; makes chronological VTT and mono 16 kHz WAV",()=>{
   assert.equal(data.getInt16(46,true),32767);
   assert.equal(data.getInt16(48,true),-32768);
 });
+import {workspacePreferences,audioClock,WORKSPACE_DEFAULTS} from "./dist/core.mjs";
+import {readFileSync} from "node:fs";
+test("applies only supported workspace settings and never preserves unexpected fields",()=>{
+  const raw={theme:"dark",speed:".75",skip:"10",cueDuration:"3",shortcuts:true,apiKey:"not-app-settings"};
+  const clean=workspacePreferences(raw);
+  assert.deepEqual(clean,{theme:"dark",speed:".75",skip:"10",cueDuration:"3",shortcuts:true});
+  assert.deepEqual(workspacePreferences({theme:"automatic",speed:42,skip:"60",cueDuration:"-1",shortcuts:"1"}),WORKSPACE_DEFAULTS);
+  assert.equal(audioClock(0),"0:00");
+  assert.equal(audioClock(77.8),"1:17");
+  assert.equal(audioClock(3601),"1:00:01");
+});
+test("keeps versioned shell references in sync and unique UI identifiers",()=>{
+  const html=readFileSync(new URL("./dist/index.html",import.meta.url),"utf8");
+  const js=readFileSync(new URL("./dist/app.js",import.meta.url),"utf8");
+  const sw=readFileSync(new URL("./dist/sw.js",import.meta.url),"utf8");
+  const ids=[...html.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);
+  assert.equal(new Set(ids).size,ids.length);
+  for(const [,id] of js.matchAll(/\$\("([A-Za-z][\w-]*)"\)/g)) if (!id.startsWith("cue-")) assert.ok(ids.includes(id),"missing element "+id);
+  for(const asset of ["./app.js?v=4","./style.css?v=4","./icon.svg?v=4"])assert.ok(html.includes(asset)&&sw.includes(asset));
+  assert.ok(js.includes("./core.mjs?v=4")&&sw.includes("./core.mjs?v=4"));
+});
