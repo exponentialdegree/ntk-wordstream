@@ -40,3 +40,19 @@ export function encodeWav(samples) {
   samples.forEach((x,i)=>{const f=Math.max(-1,Math.min(1,x));v.setInt16(44+i*2,f<0?f*32768:f*32767,true);});
   return buf;
 }
+export const WORKSPACE_DEFAULTS=Object.freeze({theme:"system",speed:"1",skip:"5",cueDuration:"2",shortcuts:false});
+export function workspacePreferences(value){
+  const p=value&&typeof value==="object"?value:{};
+  return {
+    theme:["system","dark","light"].includes(p.theme)?p.theme:WORKSPACE_DEFAULTS.theme,
+    speed:[".5",".75","1","1.25","1.5","2"].includes(p.speed)?p.speed:WORKSPACE_DEFAULTS.speed,
+    skip:["3","5","10","15"].includes(p.skip)?p.skip:WORKSPACE_DEFAULTS.skip,
+    cueDuration:["1","2","3","5"].includes(p.cueDuration)?p.cueDuration:WORKSPACE_DEFAULTS.cueDuration,
+    shortcuts:p.shortcuts===true
+  };
+}
+export function audioClock(seconds){
+  const s=Number.isFinite(seconds)&&seconds>=0?Math.floor(seconds):0;
+  const m=Math.floor(s/60);
+  return (m<60?String(m):Math.floor(m/60)+":"+String(m%60).padStart(2,"0"))+":"+String(s%60).padStart(2,"0");
+}

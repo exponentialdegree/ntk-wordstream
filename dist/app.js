@@ -1,10 +1,78 @@
-import {MAX,DURATION,cleanMediaURL,mimeIsHTML,normalizeChunks,subtitles,vttSubtitles,countWords,validCues,encodeWav} from "./core.mjs";
+import {MAX,DURATION,cleanMediaURL,mimeIsHTML,normalizeChunks,subtitles,vttSubtitles,countWords,validCues,encodeWav,WORKSPACE_DEFAULTS,workspacePreferences,audioClock} from "./core.mjs?v=4";
 const $=id=>document.getElementById(id);
 const forSources=[...document.querySelectorAll("[data-source]")];
 const state={mode:"file",source:null,url:null,record:null,stream:null,fetcher:null,active:0,busy:false,chunks:[],duration:0,timer:null,backend:false,offline:false,providers:[]};
+const player=$("player"), seek=$("seek"), playButton=$("playToggle");
+const preferenceKey="ntk-wordstream-preferences-v1";
+let prefs=workspacePreferences();
+try{prefs=workspacePreferences(JSON.parse(localStorage.getItem(preferenceKey)||"null"));}catch{}
+const fieldIds={theme:"prefTheme",speed:"prefSpeed",skip:"prefSkip",cueDuration:"prefDuration"};
+function applyPreferences(){
+  document.documentElement.dataset.theme=prefs.theme;
+  for(const [key,id] of Object.entries(fieldIds))$(id).value=prefs[key];
+  $("prefKeys").checked=prefs.shortcuts;
+  player.playbackRate=Number(prefs.speed);
+  $("speedBadge").textContent=Number(prefs.speed)+"×";
+  $("skipBack").textContent="−"+prefs.skip+" s";
+  $("skipForward").textContent="+"+prefs.skip+" s";
+  $("skipBack").setAttribute("aria-label","Back "+prefs.skip+" seconds");
+  $("skipForward").setAttribute("aria-label","Forward "+prefs.skip+" seconds");
+}
+function savePreferences(next){
+  prefs=workspacePreferences(next);
+  try{localStorage.setItem(preferenceKey,JSON.stringify(prefs));}catch{}
+  applyPreferences();
+}
+for(const [key,id] of Object.entries(fieldIds))$(id).onchange=e=>savePreferences({...prefs,[key]:e.target.value});
+$("prefKeys").onchange=e=>savePreferences({...prefs,shortcuts:e.target.checked});
+$("resetSettings").onclick=()=>savePreferences(WORKSPACE_DEFAULTS);
+$("openSettings").onclick=()=>$("settingsDialog").showModal();
+$("openHelp").onclick=()=>$("helpDialog").showModal();
+function updateTransport(){
+  const hasSource=Boolean(state.source);
+  const duration=state.duration>0?state.duration:0;
+  const position=hasSource&&Number.isFinite(player.currentTime)?player.currentTime:0;
+  $("playTime").textContent=audioClock(position);
+  $("totalTime").textContent=duration?audioClock(duration):"—";
+  seek.max=String(duration||1);
+  seek.value=String(duration?Math.min(position,duration):0);
+  seek.disabled=$("skipBack").disabled=$("skipForward").disabled=!hasSource||!duration;
+  playButton.disabled=!hasSource;
+  playButton.textContent=player.paused?"Play":"Pause";
+  playButton.setAttribute("aria-label",player.paused?"Play audio":"Pause audio");
+}
+async function togglePlayback(){
+  if(!state.source)return;
+  if(!player.paused){player.pause();return;}
+  try{await player.play();}catch{status("This browser could not play the recording. Try an MP3 or WAV file.");}
+}
+function jump(delta){
+  if(!state.source||!state.duration)return;
+  try{player.currentTime=Math.min(state.duration,Math.max(0,player.currentTime+delta));updateTransport();}catch{}
+}
+playButton.onclick=togglePlayback;
+$("skipBack").onclick=()=>jump(-Number(prefs.skip));
+$("skipForward").onclick=()=>jump(Number(prefs.skip));
+seek.oninput=()=>{if(!seek.disabled){player.currentTime=Number(seek.value);$("playTime").textContent=audioClock(player.currentTime);}};
+for(const event of ["timeupdate","play","pause","ended","seeking","loadeddata"])player.addEventListener(event,updateTransport);
+player.onerror=()=>{if(state.source)status("The browser could not open this audio. Try an MP3 or WAV file.");};
+document.addEventListener("keydown",e=>{
+  if(!prefs.shortcuts||!state.source||e.repeat||e.altKey||e.ctrlKey||e.metaKey||
+     document.querySelector("dialog[open]")||e.target.closest?.("input,button,textarea,select,a,summary,[contenteditable]"))return;
+  if(e.code==="Space"){e.preventDefault();togglePlayback();}
+  else if(e.code==="ArrowLeft"||e.code==="ArrowRight"){e.preventDefault();jump(Number(prefs.skip)*(e.code==="ArrowLeft"?-1:1));}
+});
+applyPreferences();updateTransport();
 function status(s){$("status").textContent=s;}
 const providerModel=()=>state.providers.find(x=>x.id===$("modelSelect").value);
-function clearProviderApproval(clearKey=true){$("consent").checked=false;if(clearKey)$("key").value="";}
+function hideKey(){
+  $("key").type="password";$("showKey").textContent="Show";$("showKey").setAttribute("aria-label","Show API key");
+}
+function clearProviderApproval(clearKey=true){$("consent").checked=false;if(clearKey){$("key").value="";hideKey();}}
+$("showKey").onclick=()=>{
+  if($("key").type==="text")hideKey();
+  else{$("key").type="text";$("showKey").textContent="Hide";$("showKey").setAttribute("aria-label","Hide API key");}
+};
 function populateProviderOptions(){
   const providers=[...new Set(state.providers.map(x=>x.provider))];
   $("providerSelect").replaceChildren(...providers.map(x=>new Option(x,x)));
@@ -38,7 +106,10 @@ function controls(){
   $("transcribe").hidden=engine==="manual";
   $("transcribe").disabled=!state.source||locking||(engine==="local"&&!state.offline)||(engine==="provider"&&(!providerModel()||!$("consent").checked||!$("key").value.trim()));
   $("provider").hidden=engine!=="provider";
-  $("key").disabled=$("consent").disabled=$("providerSelect").disabled=$("modelSelect").disabled=locking;
+  $("languageGroup").hidden=engine==="manual";
+  $("modeBadge").textContent={manual:"Manual",local:"Offline",provider:"Online"}[engine];
+  $("engineState").textContent=engine==="provider"?"Provider selected":state.offline?"Offline ready":"Manual ready";
+  $("showKey").disabled=$("key").disabled=$("consent").disabled=$("providerSelect").disabled=$("modelSelect").disabled=locking;
   $("addCue").disabled=locking;
   $("cancel").hidden=!state.busy;$("progress").hidden=!state.busy;
   const text=$("output").value,n=countWords(text);
@@ -49,12 +120,13 @@ function controls(){
   $("cueStatus").textContent=state.chunks.length&&!verified?"Fill in text and set an end time after the start for every subtitle.":"";
   if(state.duration)$("cueStatus").textContent+=state.chunks.some(c=>c.end>state.duration+.02)?" Some subtitles extend beyond the current recording.":"";
   $("cueStatus").hidden=!$("cueStatus").textContent;
+  $("cueEmpty").hidden=state.chunks.length>0;
 }
 function clearSource(){
   state.source=null;state.duration=0;clearProviderApproval(false);
   if(state.url)URL.revokeObjectURL(state.url);
   state.url=null;$("player").pause();$("player").removeAttribute("src");$("player").load();
-  $("loaded").hidden=true;controls();
+  $("loaded").hidden=true;updateTransport();controls();
 }
 function engineChanged(){
  const mode=$("engine").value;
@@ -94,7 +166,8 @@ function renderCues(){
 $("addCue").onclick=()=>{
   const last=state.chunks.at(-1), play=$("player").currentTime;
   const start=state.source&&Number.isFinite(play)?Math.round(play*100)/100:last?.end||0;
-  state.chunks.push({start,end:Math.round((state.duration&&start<state.duration?Math.min(state.duration,start+2):start+2)*100)/100,text:""});
+  const length=Number(prefs.cueDuration);
+  state.chunks.push({start,end:Math.round((state.duration&&start<state.duration?Math.min(state.duration,start+length):start+length)*100)/100,text:""});
   renderCues();$("cue-"+(state.chunks.length-1)+"-text").focus();
 };
 $("copyCues").onclick=()=>{
@@ -105,7 +178,8 @@ $("copyCues").onclick=()=>{
 $("engine").onchange=engineChanged;$("key").oninput=()=>{clearProviderApproval(false);controls();};$("consent").onchange=controls;
 $("providerSelect").onchange=providerChanged;$("modelSelect").onchange=refreshModel;
 $("language").onchange=()=>{clearProviderApproval(false);controls();};
-$("player").onloadedmetadata=()=>{state.duration=Number.isFinite($("player").duration)?$("player").duration:0;controls();};
+function setMediaDuration(){if(state.source&&Number.isFinite(player.duration)&&player.duration>0)state.duration=player.duration;updateTransport();controls();}
+player.addEventListener("loadedmetadata",setMediaDuration);player.addEventListener("durationchange",setMediaDuration);
 (async ()=>{
  try{
    const r=await fetch("./api/status",{cache:"no-store"});
@@ -120,11 +194,11 @@ $("player").onloadedmetadata=()=>{state.duration=Number.isFinite($("player").dur
  if(!state.offline)$("engineHint").textContent+=" Offline automatic mode becomes available after local setup.";
  controls();
 })();
-function audioSource(blob,name){
+function audioSource(blob,name,knownDuration=0){
   if(!blob.size||blob.size>MAX){status("Choose a nonempty file up to 60 MiB.");return;}
-  clearSource();$("consent").checked=false;
-  state.source={blob,name};state.url=URL.createObjectURL(blob);
-  $("player").src=state.url;$("name").textContent=name;$("loaded").hidden=false;
+  clearSource();
+  state.source={blob,name};state.duration=knownDuration;state.url=URL.createObjectURL(blob);
+  player.src=state.url;player.playbackRate=Number(prefs.speed);$("name").textContent=name;$("loaded").hidden=false;updateTransport();
   status($("engine").value==="manual"?"Audio ready. Play it and type what you hear.":"Audio ready. Select Transcribe audio.");renderCues();
 }
 for(const b of forSources)b.onclick=()=>{
@@ -207,7 +281,7 @@ $("record").onclick=async ()=>{
       parts.push(e.data);
     };
     rec.onerror=()=>{failed=true;cleanup();status("Microphone recording stopped unexpectedly.");};
-    rec.onstop=()=>{cleanup();if(!failed)audioSource(new Blob(parts,{type:rec.mimeType}),"Microphone recording");};
+    rec.onstop=()=>{cleanup();if(!failed)audioSource(new Blob(parts,{type:rec.mimeType}),"Microphone recording",(Date.now()-started)/1000);};
     rec.start(500);state.record=rec;state.stream=stream;
     $("record").textContent="■  Stop recording";$("record").classList.add("live");$("clock").textContent="0:00";status("Recording…");
     state.timer=setInterval(()=>{
@@ -260,7 +334,7 @@ $("transcribe").onclick=async ()=>{
     const result=await response.json();
     if(run!==state.active)return;
     if(!response.ok)throw new Error(result.error||"Transcription failed.");
-    state.duration=duration;
+    state.duration=duration;updateTransport();
     state.chunks=normalizeChunks(result.chunks,duration);
     $("output").value=String(result.text??"").trim();
     endWork(run);renderCues();
