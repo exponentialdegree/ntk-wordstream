@@ -1,5 +1,5 @@
-const CACHE="ntk-wordstream-shell-v3";
-const SHELL=["./","./index.html","./style.css","./app.js?v=3","./core.mjs","./manifest.webmanifest","./icon.svg","./icon-192.png","./icon-512.png","./sample.wav"];
+const CACHE="ntk-wordstream-shell-v4";
+const SHELL=["./","./index.html","./style.css?v=4","./app.js?v=4","./core.mjs?v=4","./manifest.webmanifest","./icon.svg?v=4","./icon-192.png?v=4","./icon-512.png?v=4","./sample.wav"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL))));
 self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(all=>Promise.all(all.filter(x=>(x.startsWith("wordstream-shell-")||x.startsWith("ntk-wordstream-shell-"))&&x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener("fetch",e=>{
