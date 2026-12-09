@@ -51,7 +51,7 @@ try {
     Run 'python' @('desktop/copy-licenses.py',$notices)
     Copy-Item 'desktop/THIRD-PARTY.md' $notices -Force
     $tauriTag='6f6ab1207bb3923c2721fbc67d2fdb1c8deb0c7a'
-    foreach ($name in @('LICENSE_MIT','LICENSE_APACHE')) {
+    foreach ($name in @('LICENSE_MIT','LICENSE_APACHE-2.0')) {
         Invoke-WebRequest -Uri "https://raw.githubusercontent.com/tauri-apps/tauri/$tauriTag/$name" -OutFile (Join-Path $notices "Tauri-$name.txt")
     }
 
