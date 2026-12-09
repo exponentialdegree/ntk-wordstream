@@ -1,8 +1,33 @@
 import {MAX,DURATION,cleanMediaURL,mimeIsHTML,normalizeChunks,subtitles,vttSubtitles,countWords,validCues,encodeWav} from "./core.mjs";
 const $=id=>document.getElementById(id);
 const forSources=[...document.querySelectorAll("[data-source]")];
-const state={mode:"file",source:null,url:null,record:null,stream:null,fetcher:null,active:0,busy:false,chunks:[],duration:0,timer:null,backend:false,offline:false};
+const state={mode:"file",source:null,url:null,record:null,stream:null,fetcher:null,active:0,busy:false,chunks:[],duration:0,timer:null,backend:false,offline:false,providers:[]};
 function status(s){$("status").textContent=s;}
+const providerModel=()=>state.providers.find(x=>x.id===$("modelSelect").value);
+function clearProviderApproval(clearKey=true){$("consent").checked=false;if(clearKey)$("key").value="";}
+function populateProviderOptions(){
+  const providers=[...new Set(state.providers.map(x=>x.provider))];
+  $("providerSelect").replaceChildren(...providers.map(x=>new Option(x,x)));
+  providerChanged();
+}
+function providerChanged(){
+  $("modelSelect").replaceChildren(...state.providers.filter(x=>x.provider===$("providerSelect").value).map(x=>new Option(x.label,x.id)));
+  refreshModel();
+}
+function refreshLanguages(){
+  const remote=$("engine").value==="provider", pick=providerModel();
+  for(const o of $("language").options)
+    o.disabled=Boolean(remote&&pick&&!pick.languages.includes(o.value||"auto"));
+  if($("language").selectedOptions[0]?.disabled)$("language").value="";
+}
+function refreshModel(){
+  const pick=providerModel();
+  clearProviderApproval();
+  $("modelNote").textContent=pick?pick.notice+" Decoded WAV limit: "+Math.floor(pick.limit/1048576)+" MiB.":"Select a provider and model.";
+  $("keyLabel").textContent=(pick?.provider||"Provider")+" API key (this tab only)";
+  $("consentText").textContent="Send this recording to "+(pick?.provider||"the selected provider")+" with the model above. I accept any charges.";
+  refreshLanguages();controls();
+}
 function controls(){
   const locking=state.busy||!!state.record, engine=$("engine").value, verified=validCues(state.chunks);
   forSources.forEach(b=>{b.disabled=locking;b.setAttribute("aria-pressed",String(b.dataset.source===state.mode));});
@@ -11,9 +36,9 @@ function controls(){
   $("record").disabled=state.busy;$("language").disabled=locking;
   $("engine").disabled=locking;
   $("transcribe").hidden=engine==="manual";
-  $("transcribe").disabled=!state.source||locking||(engine==="local"&&!state.offline)||(engine==="provider"&&(!$("consent").checked||!$("key").value.trim()));
+  $("transcribe").disabled=!state.source||locking||(engine==="local"&&!state.offline)||(engine==="provider"&&(!providerModel()||!$("consent").checked||!$("key").value.trim()));
   $("provider").hidden=engine!=="provider";
-  $("key").disabled=$("consent").disabled=locking;
+  $("key").disabled=$("consent").disabled=$("providerSelect").disabled=$("modelSelect").disabled=locking;
   $("addCue").disabled=locking;
   $("cancel").hidden=!state.busy;$("progress").hidden=!state.busy;
   const text=$("output").value,n=countWords(text);
@@ -26,7 +51,7 @@ function controls(){
   $("cueStatus").hidden=!$("cueStatus").textContent;
 }
 function clearSource(){
-  state.source=null;state.duration=0;
+  state.source=null;state.duration=0;clearProviderApproval(false);
   if(state.url)URL.revokeObjectURL(state.url);
   state.url=null;$("player").pause();$("player").removeAttribute("src");$("player").load();
   $("loaded").hidden=true;controls();
@@ -36,11 +61,10 @@ function engineChanged(){
  $("engineHint").textContent={
    manual:"Play the recording, type what you hear and add times for subtitles.",
    local:"The recording is processed offline by Whisper.cpp on this computer. No key or internet is needed once set up.",
-   provider:"Send this recording to OpenAI with your own key. Provider charges may apply."
+   provider:"Choose a provider and paste its API key. Free quota and credits depend on the account. There is no automatic fallback."
  }[mode];
- $("consent").checked=false;
- if(mode!=="provider")$("key").value="";
- controls();
+ clearProviderApproval();
+ if(mode==="provider")refreshModel();else{refreshLanguages();controls();}
 }
 function renderCues(){
  const root=$("cues");root.replaceChildren();
@@ -78,15 +102,19 @@ $("copyCues").onclick=()=>{
   $("output").value=[...state.chunks].sort((a,b)=>a.start-b.start).map(c=>c.text.trim()).join("\n");
   controls();status("Subtitle text copied into the transcript.");
 };
-$("engine").onchange=engineChanged;$("key").oninput=controls;$("consent").onchange=controls;
+$("engine").onchange=engineChanged;$("key").oninput=()=>{clearProviderApproval(false);controls();};$("consent").onchange=controls;
+$("providerSelect").onchange=providerChanged;$("modelSelect").onchange=refreshModel;
+$("language").onchange=()=>{clearProviderApproval(false);controls();};
 $("player").onloadedmetadata=()=>{state.duration=Number.isFinite($("player").duration)?$("player").duration:0;controls();};
 (async ()=>{
  try{
    const r=await fetch("./api/status",{cache:"no-store"});
    const s=r.ok&&r.headers.get("content-type")?.includes("application/json")?await r.json():null;
-   state.backend=s?.app==="ntk-wordstream";
-   state.offline=state.backend&&s.offlineReady;
+   state.providers=Array.isArray(s?.providers)?s.providers:[];
+   state.backend=s?.app==="ntk-wordstream"&&state.providers.length>0;
+   state.offline=s?.app==="ntk-wordstream"&&s.offlineReady;
  }catch{}
+ if(state.backend)populateProviderOptions();
  $("engine").querySelector('[value="local"]').disabled=!state.offline;
  $("engine").querySelector('[value="provider"]').disabled=!state.backend;
  if(!state.offline)$("engineHint").textContent+=" Offline automatic mode becomes available after local setup.";
@@ -208,7 +236,8 @@ async function decode(blob){
 }
 $("transcribe").onclick=async ()=>{
   const mode=$("engine").value;
-  if(!state.source||state.busy||mode==="manual"||(mode==="provider"&&(!$("consent").checked||!$("key").value.trim())))return;
+  const pick=mode==="provider"?providerModel():null;
+  if(!state.source||state.busy||mode==="manual"||(mode==="provider"&&(!pick||!$("consent").checked||!$("key").value.trim())))return;
   if(($("output").value.trim()||state.chunks.length)&&!window.confirm("Replace your current transcript and subtitles with the automatic result?"))return;
   const source=state.source, run=startWork(), abort=new AbortController();
   state.fetcher=abort;
@@ -218,14 +247,15 @@ $("transcribe").onclick=async ()=>{
     const {samples,duration}=await decode(source.blob);
     if(run!==state.active)return;
     const wav=encodeWav(samples);
-    if(provider&&wav.byteLength>24*1024*1024)throw new Error("This recording is too long for an OpenAI upload in this app. Split it or choose Offline.");
+    if(provider&&wav.byteLength>pick.limit)throw new Error("This recording is too large for the selected model. Split it or choose Offline.");
     const headers={"Content-Type":"audio/wav","X-Wordstream-Intent":"transcribe","X-Wordstream-Language":language};
     if(provider){
       headers["X-Wordstream-Key"]=key;
-      headers["X-Wordstream-Consent"]="send-and-bill";
-      $("consent").checked=false;$("key").value="";
+      headers["X-Wordstream-Model"]=pick.id;
+      headers["X-Wordstream-Consent"]="send-and-bill:"+pick.id;
+      clearProviderApproval();
     }
-    status(provider?"Sending audio to OpenAI for transcription…":"Transcribing offline on this computer…");
+    status(provider?"Sending audio to "+pick.provider+" for transcription…":"Transcribing offline on this computer…");
     const response=await fetch("./api/transcribe/"+mode,{method:"POST",headers,body:wav,signal:abort.signal,credentials:"omit"});
     const result=await response.json();
     if(run!==state.active)return;
@@ -234,7 +264,7 @@ $("transcribe").onclick=async ()=>{
     state.chunks=normalizeChunks(result.chunks,duration);
     $("output").value=String(result.text??"").trim();
     endWork(run);renderCues();
-    status($("output").value?"Transcript ready. Review it before sharing.":"No speech recognized. Try clearer audio or set the spoken language.");
+    status($("output").value?(provider&&!state.chunks.length?"Transcript ready. The provider did not return timing. Add subtitles manually.":"Transcript ready. Review it before sharing."):"No speech recognized. Try clearer audio or set the spoken language.");
   }catch(err){if(endWork(run))status(err instanceof TypeError?"The local service could not be reached. Make sure Wordstream is still running.":err.message);}
 };
 function download(text,ext,type){
