@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id);
 const forSources=[...document.querySelectorAll("[data-source]")];
 const state={mode:"file",source:null,url:null,record:null,stream:null,fetcher:null,active:0,busy:false,chunks:[],duration:0,timer:null,backend:false,offline:false,providers:[]};
 const player=$("player"), seek=$("seek"), playButton=$("playToggle");
+const desktopSession=globalThis.__NTK_WORDSTREAM_DESKTOP_SESSION__;
 const preferenceKey="ntk-wordstream-preferences-v1";
 let prefs=workspacePreferences();
 try{prefs=workspacePreferences(JSON.parse(localStorage.getItem(preferenceKey)||"null"));}catch{}
@@ -323,6 +324,7 @@ $("transcribe").onclick=async ()=>{
     const wav=encodeWav(samples);
     if(provider&&wav.byteLength>pick.limit)throw new Error("This recording is too large for the selected model. Split it or choose Offline.");
     const headers={"Content-Type":"audio/wav","X-Wordstream-Intent":"transcribe","X-Wordstream-Language":language};
+    if(typeof desktopSession==="string")headers["X-Wordstream-Session"]=desktopSession;
     if(provider){
       headers["X-Wordstream-Key"]=key;
       headers["X-Wordstream-Model"]=pick.id;
@@ -354,9 +356,9 @@ $("text").onclick=()=>download($("output").value,"txt","text/plain;charset=utf-8
 $("srt").onclick=()=>download(subtitles(state.chunks),"srt","application/x-subrip;charset=utf-8");
 $("vtt").onclick=()=>download(vttSubtitles(state.chunks),"vtt","text/vtt;charset=utf-8");
 let install;
-window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();install=e;$("install").hidden=false;});
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();if(!desktopSession){install=e;$("install").hidden=false;}});
 $("install").onclick=async()=>{if(install){await install.prompt();install=null;$("install").hidden=true;}};
 window.addEventListener("appinstalled",()=>{$("install").hidden=true;});
 window.addEventListener("pagehide",()=>{state.stream?.getTracks().forEach(t=>t.stop());});
-if("serviceWorker"in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});
+if(!desktopSession&&"serviceWorker"in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});
 controls();
