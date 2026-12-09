@@ -8,3 +8,8 @@ __pycache__/
 *.tar.gz
 .DS_Store
 .qa/
+
+# Generated desktop build outputs only.
+desktop/payload/
+desktop/artifacts/
+src-tauri/target/

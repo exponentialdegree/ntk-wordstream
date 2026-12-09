@@ -2,7 +2,11 @@
 
 A beginner-friendly, local-first transcription and subtitle editor. **The default is Manual: no AI, account, API key, or internet.**
 
-## Start on Windows
+## Windows desktop installer
+
+See [Windows desktop and installation](WINDOWS.md) for the Tauri installer, verification, and GitHub build instructions. The source-based launch below remains available.
+
+## Start the browser build from source on Windows
 
 1. Install Python 3.10 or newer if it isn't already on your computer. Extract the source ZIP if you received one.
 2. Double-click **Start-NTK-Wordstream.cmd** (or run `py -3 server.py --open`).

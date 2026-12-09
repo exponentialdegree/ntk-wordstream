@@ -14,6 +14,21 @@ OFFLINE = ROOT / ".offline"
 MAX_WAV = 40 * 1024 * 1024
 LANGUAGES = {"auto", "en", "yo", "ha", "fr", "es", "ar", "pt", "sw", "de"}
 RUNNING = threading.BoundedSemaphore(1)
+_ACTIVE_LOCAL = set()
+_LOCAL_LOCK = threading.Lock()
+_LOCAL_SHUTDOWN = False
+
+def stop_local_jobs():
+    """Prevent new native jobs and stop jobs already started by this process."""
+    global _LOCAL_SHUTDOWN
+    with _LOCAL_LOCK:
+        _LOCAL_SHUTDOWN = True
+        for job in _ACTIVE_LOCAL:
+            try: job.kill()
+            except OSError: pass
+        for job in _ACTIVE_LOCAL:
+            try: job.wait(timeout=2)
+            except (OSError,subprocess.TimeoutExpired): pass
 
 class WordstreamError(Exception):
     pass
@@ -92,10 +107,22 @@ def local_transcribe(data, language="auto"):
             args = [str(cli), "-m", str(mdl), "-f", str(wav), "-l", language,
                     "-t", str(min(4, max(1, os.cpu_count() or 1))), "-ng", "-oj", "-of", str(output)]
             try:
-                proc = subprocess.run(args, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                      stderr=subprocess.DEVNULL, timeout=1200, check=False)
+                with _LOCAL_LOCK:
+                    if _LOCAL_SHUTDOWN:
+                        raise WordstreamError("The desktop app is closing.")
+                    proc = subprocess.Popen(args,cwd=folder,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+                    _ACTIVE_LOCAL.add(proc)
+                try:
+                    code=proc.wait(timeout=1200)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+                    raise
+                finally:
+                    with _LOCAL_LOCK: _ACTIVE_LOCAL.discard(proc)
                 result = output.with_suffix(".json")
-                if proc.returncode or not result.is_file() or result.stat().st_size > 8 * 1024 * 1024:
+                if code or not result.is_file() or result.stat().st_size > 8 * 1024 * 1024:
                     raise WordstreamError("Whisper.cpp failed. Check its installation and model.")
                 return clean_result(json.loads(result.read_text(encoding="utf-8")), duration, native=True)
             except subprocess.TimeoutExpired as exc:
