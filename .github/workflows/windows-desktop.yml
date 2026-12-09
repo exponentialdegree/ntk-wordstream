@@ -42,9 +42,9 @@ jobs:
           rustup target add x86_64-pc-windows-msvc --toolchain stable
           $env:RUSTUP_TOOLCHAIN = 'stable'
           $env:CARGO_TARGET_DIR = Join-Path $PWD 'src-tauri/target'
-          cargo test --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npx --yes @tauri-apps/cli@2.10.0 build --target x86_64-pc-windows-msvc --bundles nsis
+          npx --yes @tauri-apps/cli@2.13.0 build --target x86_64-pc-windows-msvc --bundles nsis
       - name: Install, start, verify offline path and uninstall
         shell: pwsh
         run: |
