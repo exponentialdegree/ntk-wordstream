@@ -50,7 +50,7 @@ try {
         '--specpath',$work,'--add-data',("${frontend};dist"),(Join-Path $source 'desktop_backend.py'))
     Run 'python' @('desktop/copy-licenses.py',$notices)
     Copy-Item 'desktop/THIRD-PARTY.md' $notices -Force
-    $tauriTag='6f6ab1207bb3923c2721fbc67d2fdb1c8deb0c7a'
+    $tauriTag='9379ff12ec0d87b969bb3e845acc5e34f19f5b31'
     foreach ($name in @('LICENSE_MIT','LICENSE_APACHE-2.0')) {
         Invoke-WebRequest -Uri "https://raw.githubusercontent.com/tauri-apps/tauri/$tauriTag/$name" -OutFile (Join-Path $notices "Tauri-$name.txt")
     }
