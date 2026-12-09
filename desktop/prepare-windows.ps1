@@ -6,7 +6,8 @@ function Run([string]$command,[string[]]$arguments) {
     & $command @arguments
     if ($LASTEXITCODE -ne 0) { throw "$command exited with $LASTEXITCODE" }
 }
-$work = Join-Path ([System.IO.Path]::GetTempPath()) ('ntk-wordstream-' + [guid]::NewGuid().ToString('N'))
+# Keep PyInstaller's spec on the source drive; hosted checkouts and TEMP may live on different drives.
+$work = Join-Path (Get-Location).Path ('.qa/ntk-wordstream-' + [guid]::NewGuid().ToString('N'))
 $payload = Join-Path (Get-Location).Path 'desktop/payload'
 $engine = Join-Path $payload 'engine'
 $notices = Join-Path $payload 'notices'
