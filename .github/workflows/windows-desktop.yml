@@ -1,0 +1,66 @@
+name: Windows desktop installer
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-desktop.yml'
+      - 'desktop/**'
+      - 'src-tauri/**'
+      - 'dist/**'
+      - '*.py'
+      - '*.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Check Wordstream source
+        run: |
+          python -m unittest discover -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test core.test.mjs
+      - name: Prepare bundled speech engine and Python helper
+        shell: pwsh
+        run: ./desktop/prepare-windows.ps1
+      - name: Build Windows desktop installer
+        shell: pwsh
+        run: |
+          rustup update stable --no-self-update
+          rustup target add x86_64-pc-windows-msvc --toolchain stable
+          $env:RUSTUP_TOOLCHAIN = 'stable'
+          $env:CARGO_TARGET_DIR = Join-Path $PWD 'src-tauri/target'
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx --yes @tauri-apps/cli@2.13.0 build --target x86_64-pc-windows-msvc --bundles nsis
+      - name: Install, start, verify offline path and uninstall
+        shell: pwsh
+        run: |
+          $installers = @(Get-ChildItem src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis -File -Filter '*.exe')
+          if ($installers.Count -ne 1) { throw 'Missing or ambiguous installer output.' }
+          ./desktop/smoke-installed.ps1 -Installer $installers[0].FullName
+          New-Item -ItemType Directory -Force desktop/artifacts | Out-Null
+          Copy-Item $installers[0].FullName desktop/artifacts/NTK-Wordstream-Windows-x64-Setup.exe
+          $hash = Get-FileHash desktop/artifacts/NTK-Wordstream-Windows-x64-Setup.exe -Algorithm SHA256
+          "$($hash.Hash.ToLowerInvariant())  NTK-Wordstream-Windows-x64-Setup.exe" | Set-Content desktop/artifacts/SHA256SUMS.txt
+          Get-ChildItem desktop/artifacts | Select-Object Name,Length | Format-Table
+      - name: Upload verified installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NTK-Wordstream-Windows-x64
+          path: desktop/artifacts/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0

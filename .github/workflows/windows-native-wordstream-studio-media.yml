@@ -1,0 +1,84 @@
+name: NTK Wordstream Studio with offline audio and video Check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows-desktop-release]
+    paths:
+      - 'NTK-Wordstream-Studio-Media-Source.zip'
+      - '.github/workflows/windows-native-wordstream-studio-media.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: native-wordstream
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack the exact native source snapshot
+        working-directory: .
+        shell: pwsh
+        run: |
+          $archive = 'NTK-Wordstream-Studio-Media-Source.zip'
+          $want = 'bf624ee66e51bffa25374d44024b17747bda09f15e4ad7e5483df455018df15a'
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $want) { throw 'Native source checksum mismatch' }
+          Expand-Archive -LiteralPath $archive -DestinationPath native-wordstream
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          path-type: inherit
+          install: >-
+            bash curl tar xz make
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-ffmpeg
+      - name: Build offline decoder and verify the format matrix
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          root="$(pwd -P)"
+          work="$(cygpath -u "$RUNNER_TEMP")/wordstream-codec"
+          mkdir -p "$work/build" "$root/payload"
+          cp "$root/vendor/ffmpeg-9.1.tar.xz" "$work/build/"
+          bash "$root/desktop/build-media.sh" "$work/build" "$root/media-dist"
+          bash "$root/tests/smoke-media.sh" "$root/media-dist/wordstream-media-decoder.exe" "$work/smoke"
+          cp "$root/media-dist/wordstream-media-decoder.exe" "$root/payload/"
+          cp "$root/media-dist/FFmpeg-"* "$root/payload/"
+          bash "$root/tests/app-media-fixtures.sh" "$root/assets/sample.wav" "$(cygpath -u "$RUNNER_TEMP")/wordstream-app-fixtures"
+      - name: Build the pinned Windows CPU Whisper engine
+        shell: pwsh
+        run: ./desktop/prepare-native.ps1
+      - name: Build and test the native single executable
+        shell: pwsh
+        run: |
+          rustup update stable --no-self-update
+          rustup target add x86_64-pc-windows-msvc --toolchain stable
+          $env:RUSTUP_TOOLCHAIN = 'stable'
+          cargo test --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Copy only the executable and verify offline recognition through the native UI
+        shell: pwsh
+        run: |
+          $exe='target/x86_64-pc-windows-msvc/release/ntk-wordstream-native.exe'
+          ./desktop/smoke-native.ps1 -Executable $exe
+          ./desktop/smoke-app-media.ps1 -Executable $exe
+          New-Item -ItemType Directory -Path native-artifacts -Force | Out-Null
+          $copy='native-artifacts/NTK-Wordstream-Native-Windows-x64.exe'
+          Copy-Item -LiteralPath $exe -Destination $copy
+          $digest=Get-FileHash -LiteralPath $copy -Algorithm SHA256
+          "$($digest.Hash.ToLowerInvariant())  $(Split-Path -Leaf $copy)" | Set-Content native-artifacts/SHA256SUMS.txt -Encoding ascii
+      - name: Save verified native executable and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: NTK-Wordstream-Native-Windows-x64
+          path: native-wordstream/native-artifacts/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

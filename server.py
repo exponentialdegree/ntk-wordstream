@@ -1,5 +1,6 @@
 """Run the local NTK Wordstream UI on an IPv4 loopback address only."""
 from argparse import ArgumentParser
+from hmac import compare_digest
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -58,6 +59,10 @@ class Handler(SimpleHTTPRequestHandler):
     do_HEAD = do_GET
     def do_POST(self):
         if not self.origin(require=True): return
+        token=getattr(self.server,"desktop_token",None)
+        supplied=self.headers.get("X-Wordstream-Session","")
+        if token and (not supplied.isascii() or not compare_digest(supplied,token)):
+            return self.response(403,{"error":"Only this desktop session can send requests to its helper."})
         path = urlsplit(self.path).path
         if path not in ("/api/transcribe/local","/api/transcribe/provider"):
             return self.response(404,{"error":"Not found."})

@@ -1,0 +1,61 @@
+name: NTK Wordstream Native Windows x64
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows-desktop-release]
+    paths:
+      - 'NTK-Wordstream-Native-Source.zip'
+      - '.github/workflows/windows-native-wordstream.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: native-wordstream
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack the exact native source snapshot
+        working-directory: .
+        shell: pwsh
+        run: |
+          $archive = 'NTK-Wordstream-Native-Source.zip'
+          $want = '05f93750d6b0edddc6e488c1e73063b28156a208039132b8c3fe2dceaf1fd295'
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $want) { throw 'Native source checksum mismatch' }
+          Expand-Archive -LiteralPath $archive -DestinationPath native-wordstream
+      - name: Build the pinned Windows CPU Whisper engine
+        shell: pwsh
+        run: ./desktop/prepare-native.ps1
+      - name: Build and test the native single executable
+        shell: pwsh
+        run: |
+          rustup update stable --no-self-update
+          rustup target add x86_64-pc-windows-msvc --toolchain stable
+          $env:RUSTUP_TOOLCHAIN = 'stable'
+          cargo test --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Copy only the executable and verify offline recognition through the native UI
+        shell: pwsh
+        run: |
+          $exe='target/x86_64-pc-windows-msvc/release/ntk-wordstream-native.exe'
+          ./desktop/smoke-native.ps1 -Executable $exe
+          New-Item -ItemType Directory -Path native-artifacts -Force | Out-Null
+          $copy='native-artifacts/NTK-Wordstream-Native-Windows-x64.exe'
+          Copy-Item -LiteralPath $exe -Destination $copy
+          $digest=Get-FileHash -LiteralPath $copy -Algorithm SHA256
+          "$($digest.Hash.ToLowerInvariant())  $(Split-Path -Leaf $copy)" | Set-Content native-artifacts/SHA256SUMS.txt -Encoding ascii
+      - name: Save verified native executable and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: NTK-Wordstream-Native-Windows-x64
+          path: native-wordstream/native-artifacts/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

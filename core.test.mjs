@@ -44,6 +44,6 @@ test("keeps versioned shell references in sync and unique UI identifiers",()=>{
   const ids=[...html.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);
   assert.equal(new Set(ids).size,ids.length);
   for(const [,id] of js.matchAll(/\$\("([A-Za-z][\w-]*)"\)/g)) if (!id.startsWith("cue-")) assert.ok(ids.includes(id),"missing element "+id);
-  for(const asset of ["./app.js?v=4","./style.css?v=4","./icon.svg?v=4"])assert.ok(html.includes(asset)&&sw.includes(asset));
+  for(const asset of ["./app.js?v=5","./style.css?v=4","./icon.svg?v=4"])assert.ok(html.includes(asset)&&sw.includes(asset));
   assert.ok(js.includes("./core.mjs?v=4")&&sw.includes("./core.mjs?v=4"));
 });
